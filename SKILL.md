@@ -1,11 +1,20 @@
 ---
 name: tooluniverse
-description: "ToolUniverse plugin router. Compute every answer from the data yourself; never take it from a pre-run notebook, cached result table or shipped script output in the data folder. Routing — pick a sub-skill name from this exact list (never invent): tooluniverse-rnaseq-deseq2 (RNA/miRNA-seq DE, correlation, PCA, clustering, dispersion), tooluniverse-gene-enrichment (GO/KEGG/Reactome/GSEA/pathway enrichment), tooluniverse-statistical-modeling (regression, ANOVA, ordinal/logistic, chi-square, correlation, power), tooluniverse-image-analysis (microscopy, colony, fluorescence, dose-response, .tif — including ANOVA / Dunnett / power-analysis on image-derived measurements), tooluniverse-epigenomics (DNA methylation, CpG, m6A, MeRIP-seq, bisulfite, ChIP-seq, chromatin), tooluniverse-sequence-analysis (FASTQ, Trimmomatic, BWA, samtools, coverage), tooluniverse-variant-analysis (VCF, VAF, SNP, mutation), tooluniverse-phylogenetics (treeness, PhyKIT, parsimony), tooluniverse-single-cell (scRNA, h5ad, scanpy), tooluniverse-crispr-screen-analysis (MAGeCK, sgRNA), tooluniverse-proteomics-analysis (mass spec, TMT). Use for CSV/Excel/VCF/FASTA/h5ad and any biology/chemistry/medicine analysis question."
+description: "ToolUniverse plugin router. Compute every answer from the data yourself; never take it from a pre-run notebook, cached result table or shipped script output in the data folder. Routing — pick a sub-skill name from this exact list (never invent): tooluniverse-rnaseq-deseq2 (RNA/miRNA-seq DE, correlation, PCA, clustering, dispersion), tooluniverse-gene-enrichment (GO/KEGG/Reactome/GSEA/pathway enrichment), tooluniverse-statistical-modeling (regression, ANOVA, ordinal/logistic, chi-square, correlation, power), tooluniverse-image-analysis (microscopy, colony, fluorescence, dose-response, .tif — including ANOVA / Dunnett / power-analysis on image-derived measurements), tooluniverse-epigenomics (DNA methylation, CpG, m6A, MeRIP-seq, bisulfite, ChIP-seq, chromatin), tooluniverse-sequence-analysis (FASTQ, Trimmomatic, BWA, samtools, coverage), tooluniverse-variant-analysis (VCF, VAF, SNP, mutation), tooluniverse-phylogenetics (treeness, PhyKIT, parsimony), tooluniverse-single-cell (scRNA..."
 when_to_use: "Activate when the user provides data files to analyze, asks about differential expression, runs statistical tests on clinical data, performs variant analysis, does pathway enrichment, builds phylogenetic trees, or asks any scientific research question."
 paths: "*.csv,*.xlsx,*.tsv,*.vcf,*.fa,*.fasta,*.faa,*.h5ad,*.rds,*.bam"
 ---
 
 # ToolUniverse Router
+
+> **Collective CC Switch install — how to load sub-skills**
+>
+> This skill is the complete ToolUniverse skill library. `$SKILLS_ROOT` is the directory containing this `SKILL.md` (for example `~/.cc-switch/skills/tooluniverse`, or whichever path the host reports as this skill's base directory). All 233 sub-skills are bundled at `$SKILLS_ROOT/skills/<name>/SKILL.md`; the upstream `skills/tooluniverse/` router is this root `SKILL.md`.
+>
+> - **Wherever this document says `Skill(skill="<name>", ...)` or tells you to route to a sub-skill `<name>`**, load it by reading `$SKILLS_ROOT/skills/<name>/SKILL.md` in full and following its instructions. If the host also registers `<name>` as a standalone skill, invoking it directly is equivalent.
+> - **Skills not listed in the routing table** are still bundled. Read `$SKILLS_ROOT/SKILLS_INDEX.md` (name + description of all 233 sub-skills), or list the frontmatter of every `$SKILLS_ROOT/skills/*/SKILL.md`, choose the skill whose description best matches the request, and read its `SKILL.md` in full. Never invent a skill name.
+> - **Paths**: paths in this router beginning with `skills/...` (including the Bundled Scripts table) are relative to `$SKILLS_ROOT`. Paths inside a sub-skill are relative to that sub-skill's directory `$SKILLS_ROOT/skills/<name>`.
+> - If no routing keyword and no skill description matches, use the general strategies and ToolUniverse MCP tools below.
 
 ## FIRST ACTION: Route to a Specialized Skill
 

@@ -25,3 +25,24 @@ dist/ export-ignore
 .github/ export-ignore
 .gitattributes export-ignore
 .gitignore export-ignore
+
+# Collective CC Switch install: keep the archive slim (skills catalog + root router only)
+/src/ export-ignore
+/tests/ export-ignore
+/docs/ export-ignore
+/plugin/ export-ignore
+/plugins/ export-ignore
+/examples/ export-ignore
+/benchmarks/ export-ignore
+/scripts/ export-ignore
+/web/ export-ignore
+/mcpb/ export-ignore
+/.github/ export-ignore
+/pyproject.toml export-ignore
+/pytest.ini export-ignore
+/Dockerfile export-ignore
+/setup_precommit.sh export-ignore
+/uv.lock export-ignore
+/server.json export-ignore
+/.env.template export-ignore
+/PRIVACY.md export-ignore
