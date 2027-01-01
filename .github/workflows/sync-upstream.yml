@@ -1,0 +1,225 @@
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Sync from upstream
+        env:
+          UPSTREAM_OWNER: mims-harvard
+          UPSTREAM_REPO: ToolUniverse
+          UPSTREAM_BRANCH: main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          OLD="$(git rev-parse HEAD)"
+          OLD_TREE="$(git rev-parse HEAD^{tree})"
+          TMP="$RUNNER_TEMP/sync"
+          mkdir -p "$TMP"
+          cp .github/workflows/sync-upstream.yml "$TMP/sync-upstream.yml"
+
+          git fetch --depth=1 --no-tags "https://github.com/${UPSTREAM_OWNER}/${UPSTREAM_REPO}.git" "${UPSTREAM_BRANCH}"
+          UPSTREAM_SHA="$(git rev-parse FETCH_HEAD)"
+          git checkout --detach FETCH_HEAD
+
+          mkdir -p .github/workflows
+          cp "$TMP/sync-upstream.yml" .github/workflows/sync-upstream.yml
+
+          python3 - <<'SYNC_PY'
+          import json, os, re, shutil
+
+          # 1. Read the canonical ToolUniverse router from upstream.
+          router_path = "skills/tooluniverse/SKILL.md"
+          orig = open(router_path, encoding="utf-8").read()
+          frontmatter = orig.split("---", 2)[1].strip("\r\n")
+          body = orig.split("---", 2)[2].lstrip("\n")
+
+          # 2. Use the Codex-compacted description generated upstream when available.
+          TRUNCATED_TARGET_LEN = 1000
+          desc = None
+          for candidate in (
+              "plugins/tooluniverse/skills/tooluniverse/SKILL.md",
+              "plugin/skills/tooluniverse/SKILL.md",
+          ):
+              if not os.path.isfile(candidate):
+                  continue
+              text = open(candidate, encoding="utf-8").read()
+              m = re.match(r"^---\s*\r?\n(.*?)\r?\n---\s*(?:\r?\n|$)", text, re.S)
+              if not m:
+                  continue
+              for line in m.group(1).splitlines():
+                  if line.startswith("description:"):
+                      value = line.split(":", 1)[1].strip()
+                      try:
+                          parsed = json.loads(value)
+                      except Exception:
+                          parsed = value.strip("\"'")
+                      if parsed:
+                          desc = parsed
+                      break
+              if desc:
+                  break
+          if not desc:
+              m = re.search(r"(?m)^description:\s*(.*)$", frontmatter)
+              desc = m.group(1).strip().strip("\"'") if m else ""
+          if len(desc) > 1024:
+              desc = desc[:TRUNCATED_TARGET_LEN].rsplit(" ", 1)[0].rstrip(" ,;:-") + "..."
+
+          # 3. Keep the other router frontmatter fields, replacing only description.
+          lines = []
+          for line in frontmatter.splitlines():
+              if re.match(r"^description:\s*", line):
+                  lines.append(f"description: {json.dumps(desc, ensure_ascii=False)}")
+              else:
+                  lines.append(line)
+          if not any(l.startswith("description:") for l in lines):
+              lines.insert(1, f"description: {json.dumps(desc, ensure_ascii=False)}")
+
+          # 4. Move router companion files to the repository root.
+          for rel in ("CHECKLIST.md", "REFERENCE.md", "references/general-strategies.md"):
+              src = os.path.join("skills/tooluniverse", rel)
+              if os.path.isfile(src):
+                  os.makedirs(os.path.dirname(rel) or ".", exist_ok=True)
+                  shutil.copy2(src, rel)
+
+          # 5. Remove the nested router directory.
+          shutil.rmtree("skills/tooluniverse")
+
+          # 6. Enumerate the remaining bundled sub-skills.
+          entries = []
+          for d in sorted(os.listdir("skills")):
+              p = os.path.join("skills", d, "SKILL.md")
+              if not os.path.isfile(p):
+                  continue
+              t = open(p, encoding="utf-8", errors="ignore").read()
+              m = re.match(r"^---\s*\r?\n(.*?)\r?\n---\s*(?:\r?\n|$)", t, re.S)
+              fm = m.group(1) if m else ""
+              nm = None
+              ds = None
+              flines = fm.splitlines()
+              i = 0
+              while i < len(flines):
+                  l = flines[i]
+                  if re.match(r"^name:\s*", l):
+                      nm = l.split(":", 1)[1].strip().strip("\"'")
+                  if re.match(r"^description:\s*", l):
+                      val = l.split(":", 1)[1].strip()
+                      if val and val not in (">", "|", ">-", "|-", ">+", "|+"):
+                          ds = val
+                      else:
+                          chunks = []
+                          i += 1
+                          while i < len(flines) and (
+                              flines[i].startswith((" ", "\t")) or not flines[i].strip()
+                          ):
+                              chunks.append(flines[i].strip())
+                              i += 1
+                          ds = " ".join(c for c in chunks if c)
+                          i -= 1
+                  i += 1
+              if not ds:
+                  ds = t.split("\n", 1)[0][:200]
+              ds = ds.strip()
+              if ds.startswith('"') and ds.endswith('"'):
+                  try:
+                      ds = json.loads(ds)
+                  except Exception:
+                      pass
+              entries.append((nm or d, d, ds))
+
+          n = len(entries)
+
+          # 7. Write the adapted root SKILL.md.
+          preamble = (
+              "# ToolUniverse Router\n\n"
+              "> **Collective CC Switch install — how to load sub-skills**\n"
+              ">\n"
+              "> This skill is the complete ToolUniverse skill library. `$SKILLS_ROOT` is the directory containing this `SKILL.md` (for example `~/.cc-switch/skills/tooluniverse`, or whichever path the host reports as this skill's base directory). "
+              f"All {n} sub-skills are bundled at `$SKILLS_ROOT/skills/<name>/SKILL.md`; the upstream `skills/tooluniverse/` router is this root `SKILL.md`.\n"
+              ">\n"
+              "> - **Wherever this document says `Skill(skill=\"<name>\", ...)` or tells you to route to a sub-skill `<name>`**, load it by reading `$SKILLS_ROOT/skills/<name>/SKILL.md` in full and following its instructions. If the host also registers `<name>` as a standalone skill, invoking it directly is equivalent.\n"
+              f"> - **Skills not listed in the routing table** are still bundled. Read `$SKILLS_ROOT/SKILLS_INDEX.md` (name + description of all {n} sub-skills), or list the frontmatter of every `$SKILLS_ROOT/skills/*/SKILL.md`, choose the skill whose description best matches the request, and read its `SKILL.md` in full. Never invent a skill name.\n"
+              "> - **Paths**: paths in this router beginning with `skills/...` (including the Bundled Scripts table) are relative to `$SKILLS_ROOT`. Paths inside a sub-skill are relative to that sub-skill's directory `$SKILLS_ROOT/skills/<name>`.\n"
+              "> - If no routing keyword and no skill description matches, use the general strategies and ToolUniverse MCP tools below.\n\n"
+          )
+          body_wo_title = re.sub(r"^# ToolUniverse Router\s*\n+", "", body)
+          new_skill = "---\n" + "\n".join(lines) + "\n---\n\n" + preamble + body_wo_title
+          assert "## FIRST ACTION: Route to a Specialized Skill" in new_skill
+          open("SKILL.md", "w", encoding="utf-8").write(new_skill)
+
+          # 8. Regenerate SKILLS_INDEX.md for every bundled sub-skill.
+          out = [
+              "# ToolUniverse — Complete Skill Index",
+              "",
+              f"All {n} bundled sub-skills live under `$SKILLS_ROOT/skills/<directory>/SKILL.md`.",
+              "Read the matching `SKILL.md` in full before acting. The routing table in",
+              "`SKILL.md` covers the common workflows; this index covers every bundled skill.",
+              "",
+          ]
+          for nm, d, ds in entries:
+              dsc = " ".join(ds.split())
+              if len(dsc) > 300:
+                  dsc = dsc[:297].rstrip() + "..."
+              out.append(f"- `{d}` — {dsc}")
+          open("SKILLS_INDEX.md", "w", encoding="utf-8").write("\n".join(out) + "\n")
+
+          # 9. Slim the generated archive while keeping the skill catalog.
+          marker = "# Collective CC Switch install: keep the archive slim (skills catalog + root router only)"
+          if os.path.isfile(".gitattributes"):
+              ga = open(".gitattributes", encoding="utf-8").read().rstrip("\n")
+          else:
+              ga = ""
+          if marker not in ga:
+              ga += (
+                  ("\n\n" if ga else "")
+                  + marker + "\n"
+                  "/src/ export-ignore\n"
+                  "/tests/ export-ignore\n"
+                  "/docs/ export-ignore\n"
+                  "/plugin/ export-ignore\n"
+                  "/plugins/ export-ignore\n"
+                  "/examples/ export-ignore\n"
+                  "/benchmarks/ export-ignore\n"
+                  "/scripts/ export-ignore\n"
+                  "/web/ export-ignore\n"
+                  "/mcpb/ export-ignore\n"
+                  "/.github/ export-ignore\n"
+                  "/pyproject.toml export-ignore\n"
+                  "/pytest.ini export-ignore\n"
+                  "/Dockerfile export-ignore\n"
+                  "/setup_precommit.sh export-ignore\n"
+                  "/uv.lock export-ignore\n"
+                  "/server.json export-ignore\n"
+                  "/.env.template export-ignore\n"
+                  "/PRIVACY.md export-ignore"
+              )
+          open(".gitattributes", "w", encoding="utf-8").write(ga + "\n")
+          print(f"Regenerated root SKILL.md + SKILLS_INDEX.md for {n} sub-skills")
+          SYNC_PY
+
+          git add -A
+          TREE="$(git write-tree)"
+          if [ "$TREE" = "$OLD_TREE" ]; then
+            echo "Already in sync with ${UPSTREAM_OWNER}/${UPSTREAM_REPO}@${UPSTREAM_SHA:0:12}"
+            exit 0
+          fi
+          NEW="$(git commit-tree "$TREE" -p "$OLD" -m "Sync upstream ${UPSTREAM_OWNER}/${UPSTREAM_REPO}@${UPSTREAM_SHA:0:12}")"
+          git push origin "$NEW:refs/heads/main"
+          echo "Pushed $NEW (upstream $UPSTREAM_SHA)"
